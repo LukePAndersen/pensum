@@ -7,14 +7,28 @@ import { timingSafeEqual } from "node:crypto";
 import { CanvasClient } from "./canvas.js";
 import { registerTools } from "./tools.js";
 import { registerExtraTools } from "./tools-extra.js";
+import { SupabaseClient } from "./supabase.js";
+import { registerTextbookTools } from "./textbook.js";
 
 const SERVER_NAME = "canvas-mcp";
-const SERVER_VERSION = "2.0.0";
+const SERVER_VERSION = "2.1.0";
 
-function buildServer(client: CanvasClient): McpServer {
+/**
+ * Textbook tools are optional: they need SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY.
+ * Without them the server still serves the 13 Canvas tools and logs once at start.
+ */
+function buildTextbookClient(): SupabaseClient | null {
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!url || !key) return null;
+  return new SupabaseClient({ url, serviceKey: key, bucket: process.env.TEXTBOOK_BUCKET?.trim() || "textbooks" });
+}
+
+function buildServer(client: CanvasClient, textbooks: SupabaseClient | null): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
   registerTools(server, client);
   registerExtraTools(server, client);
+  if (textbooks) registerTextbookTools(server, textbooks);
   return server;
 }
 
@@ -38,7 +52,7 @@ function safeEqual(a: string, b: string): boolean {
   return timingSafeEqual(ab, bb);
 }
 
-async function runHttp(client: CanvasClient): Promise<void> {
+async function runHttp(client: CanvasClient, textbooks: SupabaseClient | null): Promise<void> {
   const authToken = requireEnv("MCP_AUTH_TOKEN");
   if (authToken.length < 24) {
     console.error(
@@ -79,7 +93,7 @@ async function runHttp(client: CanvasClient): Promise<void> {
     });
     res.on("close", () => void transport.close());
     try {
-      const server = buildServer(client);
+      const server = buildServer(client, textbooks);
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (err) {
@@ -100,8 +114,8 @@ async function runHttp(client: CanvasClient): Promise<void> {
   });
 }
 
-async function runStdio(client: CanvasClient): Promise<void> {
-  const server = buildServer(client);
+async function runStdio(client: CanvasClient, textbooks: SupabaseClient | null): Promise<void> {
+  const server = buildServer(client, textbooks);
   await server.connect(new StdioServerTransport());
   console.error(`[${SERVER_NAME}] stdio transport ready`);
 }
@@ -112,9 +126,16 @@ async function main(): Promise<void> {
     token: requireEnv("CANVAS_API_TOKEN"),
   });
 
+  const textbooks = buildTextbookClient();
+  console.error(
+    textbooks
+      ? `[${SERVER_NAME}] textbook tools enabled (bucket "${textbooks.bucket}")`
+      : `[${SERVER_NAME}] textbook tools disabled: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to enable them`,
+  );
+
   const mode = (process.env.TRANSPORT ?? "http").toLowerCase();
-  if (mode === "stdio") await runStdio(client);
-  else await runHttp(client);
+  if (mode === "stdio") await runStdio(client, textbooks);
+  else await runHttp(client, textbooks);
 }
 
 main().catch((err: unknown) => {

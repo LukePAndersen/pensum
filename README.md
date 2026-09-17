@@ -27,6 +27,26 @@ request must present a bearer token only you hold.
 
 All tools are read-only. Nothing in this server writes to Canvas.
 
+### Textbook tools (v2.1, optional)
+
+Page-image lookup for ingested textbooks (Supabase:
+tables `tb_books` / `tb_pages` / `tb_items`, private bucket `textbooks`, filled by
+a local ingest script). These do not use the Canvas
+token, so they keep working after Canvas tokens expire. They register only when
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set.
+
+| Tool | Purpose |
+|---|---|
+| `textbook_list_books` | Ingested books, their aliases (`101`, `stats`, …) and item counts. |
+| `textbook_outline` | Chapter map, or one chapter's sections, exercise groups, examples, tables, figures, key words, data files. |
+| `textbook_find` | Resolve `5.23`, `5.23-5.27`, `example 6.2`, `table 1.4`, `figure 1.15b`, `section 5.2`, `page 198`, `application 5.3`, `t table`, or free text to its pages. |
+| `textbook_get_pages` | **The read tool.** Page images (inline) and 15-minute signed links for a ref or explicit pdf pages, max 3 per call. |
+| `textbook_search` | Ranked full-text search over pages plus name search over key words / examples / sections. |
+
+Page text in the index is math-mangled and is used for search only; problems are
+always read from the page image. Exercises that cross a page break return two
+pages. Items flagged `suspect` carry a note about a misprint in the book.
+
 ## Deploy to Railway
 
 ```bash
@@ -43,6 +63,14 @@ Set three variables in Railway → Variables:
 | `MCP_AUTH_TOKEN` | `openssl rand -hex 32` |
 
 `PORT` is injected by Railway. `TRANSPORT` defaults to `http`.
+
+Optional, for the textbook tools:
+
+| Variable | Value |
+|---|---|
+| `SUPABASE_URL` | `https://<ref>.supabase.co` of the project holding the `tb_*` tables |
+| `SUPABASE_SERVICE_ROLE_KEY` | that project's service-role key (RLS is on with no policies, so nothing weaker can read the tables) |
+| `TEXTBOOK_BUCKET` | defaults to `textbooks` |
 
 Railway health-checks `/health`, which is intentionally unauthenticated.
 
