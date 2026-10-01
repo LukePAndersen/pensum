@@ -38,13 +38,13 @@ They register only when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set.
 - **Content layer** — table `tb_chunks`: passages of clean text with full-text and
   `gte-small` embeddings, searched by the SQL function `tb_search_chunks`. Questions are
   embedded through the Supabase Edge Function `tb-embed` (same service-role key, no extra
-  variables). Only books with clean text have passages (`corp-finance-demo`; not `intro-stats`).
+  variables). Only books with clean text have passages (`corp-finance-demo`, `valuation-demo`; not `intro-stats`).
 
 | Tool | Purpose |
 |---|---|
 | `textbook_list_books` | Ingested books, their aliases (`101`, `stats`, `201`, `finance`, …), item counts and whether they are ready for `textbook_ask`. |
-| `textbook_outline` | Chapter map, or one chapter's sections, learning goals, exercise/problem groups, examples, tables, figures, equations, boxes, key terms. |
-| `textbook_find` | Resolve `5.23`, `problem 3-1`, `5.23-5.27`, `example 6.2`, `table 1.4`, `LG 3-1`, `section 5.2`, `page 198`, `page xiv`, `intermediate problems 3`, `t table`, or free text to its pages. `3.1` and `3-1` are the same reference. |
+| `textbook_outline` | Chapter map, or one chapter's sections, learning goals, exercise/problem groups, examples, tables, figures, exhibits, equations, boxes, key terms. |
+| `textbook_find` | Resolve `5.23`, `problem 3-1`, `5.23-5.27`, `example 6.2`, `table 1.4`, `exhibit 3.12`, `LG 3-1`, `section 5.2`, `page 198`, `page xiv`, `intermediate problems 3`, `t table`, or free text to its pages. `3.1` and `3-1` are the same reference. In a book that labels everything as exhibits, a bare `3.12`, `figure 3.12` and `table 3.12` all mean Exhibit 3.12. |
 | `textbook_get_pages` | **The read tool.** Page images (inline) and 15-minute signed links for a ref or explicit pdf pages, max 3 per call. |
 | `textbook_search` | Ranked full-text search over pages plus name search over indexed items. Returns locations. |
 | `textbook_ask` | **The reasoning tool.** "What does the book say about X": returns the most relevant passages as text with printed page numbers, and a `low_confidence` flag when the book may not cover it. |
