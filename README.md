@@ -27,23 +27,32 @@ request must present a bearer token only you hold.
 
 All tools are read-only. Nothing in this server writes to Canvas.
 
-### Textbook tools (v2.1, optional)
+### Textbook tools (v2.2, optional)
 
-Page-image lookup for ingested textbooks (Supabase:
-tables `tb_books` / `tb_pages` / `tb_items`, private bucket `textbooks`, filled by
-a local ingest script). These do not use the Canvas
-token, so they keep working after Canvas tokens expire. They register only when
-`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set.
+Lookup and question-answering for ingested textbooks (Supabase).
+These do not use the Canvas token, so they keep working after Canvas tokens expire.
+They register only when `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set.
+
+- **Lookup layer** — tables `tb_books` / `tb_pages` / `tb_items`, private bucket `textbooks`.
+  Every page is an image; a reference resolves to its page images.
+- **Content layer** — table `tb_chunks`: passages of clean text with full-text and
+  `gte-small` embeddings, searched by the SQL function `tb_search_chunks`. Questions are
+  embedded through the Supabase Edge Function `tb-embed` (same service-role key, no extra
+  variables). Only books with clean text have passages (`corp-finance-demo`; not `intro-stats`).
 
 | Tool | Purpose |
 |---|---|
-| `textbook_list_books` | Ingested books, their aliases (`101`, `stats`, …) and item counts. |
-| `textbook_outline` | Chapter map, or one chapter's sections, exercise groups, examples, tables, figures, key words, data files. |
-| `textbook_find` | Resolve `5.23`, `5.23-5.27`, `example 6.2`, `table 1.4`, `figure 1.15b`, `section 5.2`, `page 198`, `application 5.3`, `t table`, or free text to its pages. |
+| `textbook_list_books` | Ingested books, their aliases (`101`, `stats`, `201`, `finance`, …), item counts and whether they are ready for `textbook_ask`. |
+| `textbook_outline` | Chapter map, or one chapter's sections, learning goals, exercise/problem groups, examples, tables, figures, equations, boxes, key terms. |
+| `textbook_find` | Resolve `5.23`, `problem 3-1`, `5.23-5.27`, `example 6.2`, `table 1.4`, `LG 3-1`, `section 5.2`, `page 198`, `page xiv`, `intermediate problems 3`, `t table`, or free text to its pages. `3.1` and `3-1` are the same reference. |
 | `textbook_get_pages` | **The read tool.** Page images (inline) and 15-minute signed links for a ref or explicit pdf pages, max 3 per call. |
-| `textbook_search` | Ranked full-text search over pages plus name search over key words / examples / sections. |
+| `textbook_search` | Ranked full-text search over pages plus name search over indexed items. Returns locations. |
+| `textbook_ask` | **The reasoning tool.** "What does the book say about X": returns the most relevant passages as text with printed page numbers, and a `low_confidence` flag when the book may not cover it. |
 
-Page text in the index is math-mangled and is used for search only; problems are
+"Page N" always resolves through `tb_pages.printed_page` (roman numerals included); there
+is no page offset in the code. A printed page can be more than one image.
+
+In `intro-stats` the page text is math-mangled and is used for search only; problems are
 always read from the page image. Exercises that cross a page break return two
 pages. Items flagged `suspect` carry a note about a misprint in the book.
 
