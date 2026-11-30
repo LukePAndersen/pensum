@@ -24,7 +24,7 @@ export const PROFILE_ID = "default";
 const str = (max = 500) => z.string().max(max);
 const day = () => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD");
 /** Free-form object: the only place unknown keys are allowed. */
-const extra = () => z.record(z.unknown()).default({});
+const extra = () => z.record(z.string(), z.unknown()).default({});
 
 const Rhythm = z
   .object({
@@ -88,7 +88,7 @@ const Course = z
         groups: z.array(z.object({ name: str(200), weight: z.number().min(0).max(1000) }).strict()).max(100).default([]),
       })
       .strict()
-      .default({}),
+      .prefault({}),
     external_tools: z.array(str(200)).max(50).default([]),
     auto_zero_expected: z.boolean().default(false),
     rhythms: z.array(Rhythm).max(100).default([]),
@@ -112,7 +112,7 @@ export const ProfileSchema = z
     term: z
       .object({ name: str(120).default(""), start: day().nullable().default(null), end: day().nullable().default(null) })
       .strict()
-      .default({}),
+      .prefault({}),
     timezone: str(64).default(""),
     global: z
       .object({
@@ -121,7 +121,7 @@ export const ProfileSchema = z
         show_past_due_only_if_still_open: z.boolean().default(true),
       })
       .strict()
-      .default({}),
+      .prefault({}),
     courses: z.array(Course).max(40).default([]),
     open_questions: z.array(str(1000)).max(100).default([]),
     extra: extra(),

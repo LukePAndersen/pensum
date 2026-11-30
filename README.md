@@ -1,4 +1,4 @@
-# Pensum — a Canvas MCP server
+# Pensum: The Canvas connector for AI
 
 *pensum* (Latin): the day's assigned work.
 
@@ -122,7 +122,9 @@ claude mcp add --transport http canvas https://<your-domain>/mcp \
   --header "Authorization: Bearer <MCP_AUTH_TOKEN>"
 ```
 
-**Any MCP client that can set headers:** URL `https://<your-domain>/mcp`, header `Authorization: Bearer <MCP_AUTH_TOKEN>`.
+**Other MCP clients that can set headers** (Cursor, VS Code with GitHub Copilot, Gemini CLI and others): URL `https://<your-domain>/mcp`, header `Authorization: Bearer <MCP_AUTH_TOKEN>`.
+
+**ChatGPT** (Developer Mode; not tested yet). ChatGPT can't send a custom header, so set `AUTH_IN_PATH=true` on the server, create a connector with authentication set to **No auth**, and use `https://<your-domain>/mcp/<MCP_AUTH_TOKEN>` as its URL. The skills are written for Claude, so in ChatGPT you get the tools without them.
 
 **Local only (stdio).** No server, no `MCP_AUTH_TOKEN`. Build once (`npm ci && npm run build`), then point a desktop client at it:
 
@@ -156,7 +158,7 @@ The MCP endpoint is public, so the token is what keeps it private. There are two
 |---|---|---|
 | URL | `https://<host>/mcp` | `https://<host>/mcp/<MCP_AUTH_TOKEN>` |
 | Sent as | `Authorization: Bearer <MCP_AUTH_TOKEN>` | part of the URL |
-| Works with | Claude Code, most MCP clients | claude.ai connectors that can't set headers |
+| Works with | Claude Code, most MCP clients | claude.ai and ChatGPT connectors that can't set headers |
 | Risk | Header rarely ends up anywhere visible | URLs leak more easily: screenshots, shared settings, browser history, proxy logs |
 
 Both use a constant-time comparison. The server redacts the token from its own log lines. The bearer header keeps working when `AUTH_IN_PATH` is on. With `AUTH_IN_PATH=true` the token must be URL-safe (letters, digits, `.`, `_`, `~`, `-`); `openssl rand -hex 32` output is.
