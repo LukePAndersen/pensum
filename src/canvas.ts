@@ -1,5 +1,7 @@
+import { redactUpstream } from "./redact.js";
+
 /**
- * Canvas LMS API client.
+ * Canvas LMS API client. Read-only: it only ever issues GET requests.
  * Handles auth, Link-header pagination, TTL caching, timeouts, and
  * error messages that tell the caller what to actually do about it.
  */
@@ -28,7 +30,7 @@ const CACHE_TTL_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_PAGES = 20;
 
-/** Strip protocol/slashes so `https://x.instructure.com/` and `x.instructure.com` both work. */
+/** Strip protocol/slashes so `https://your-school.instructure.com/` and `your-school.instructure.com` both work. */
 export function normalizeDomain(raw: string): string {
   return raw
     .trim()
@@ -39,6 +41,8 @@ export function normalizeDomain(raw: string): string {
 
 export class CanvasClient {
   private readonly baseUrl: string;
+  /** https://<domain> — used to make relative Canvas links absolute. */
+  readonly origin: string;
   private readonly token: string;
   private readonly cache = new Map<string, CacheEntry>();
 
@@ -54,7 +58,8 @@ export class CanvasClient {
         "CANVAS_API_TOKEN is empty. Generate one at Canvas > Account > Settings > Approved Integrations.",
       );
     }
-    this.baseUrl = `https://${domain}/api/v1`;
+    this.origin = `https://${domain}`;
+    this.baseUrl = `${this.origin}/api/v1`;
     this.token = config.token;
   }
 
@@ -101,9 +106,9 @@ export class CanvasClient {
         );
       }
       throw new CanvasError(
-        `Could not reach Canvas at ${this.baseUrl}. Check CANVAS_DOMAIN is a bare hostname and the host is reachable. (${
-          err instanceof Error ? err.message : String(err)
-        })`,
+        `Could not reach Canvas at ${this.origin}. Check CANVAS_DOMAIN is a bare hostname and the host is reachable. (${redactUpstream(
+          err instanceof Error ? err.message : String(err),
+        )})`,
       );
     } finally {
       clearTimeout(timer);
@@ -113,7 +118,7 @@ export class CanvasClient {
   private async check(res: Response, path: string): Promise<void> {
     if (res.ok) return;
     const body = await res.text().catch(() => "");
-    const snippet = body.slice(0, 200);
+    const snippet = redactUpstream(body);
     switch (res.status) {
       case 401:
         throw new CanvasError(
@@ -191,9 +196,16 @@ export class CanvasClient {
     return u.toString();
   }
 
-  /** Verify the token works. Returns the authenticated user's profile. */
-  async whoami(): Promise<{ id: number; name: string; primary_email?: string }> {
+  /** Verify the token works. Returns the authenticated user's profile (includes the user's time_zone). */
+  async whoami(): Promise<{ id: number; name: string; primary_email?: string; time_zone?: string | null; locale?: string | null }> {
     return this.get("users/self/profile");
+  }
+
+  /** Make a Canvas link absolute (planner and some list endpoints return relative html_url). */
+  absoluteUrl(url: string | null | undefined): string | null {
+    if (!url) return null;
+    if (/^https?:\/\//i.test(url)) return url;
+    return `${this.origin}${url.startsWith("/") ? "" : "/"}${url}`;
   }
 }
 

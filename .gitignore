@@ -1,5 +1,26 @@
+# Dependencies and build output
 node_modules/
 dist/
-.env
-.env.local
 *.log
+*.tmp
+
+# Secrets: every .env file except the committed templates
+.env*
+!.env.example
+
+# Saved course profile (PROFILE_PATH) and its temp files
+profile.json
+profile.json.*
+
+# Stray documents and images (course material stays out of the repo)
+*.pdf
+*.png
+
+# Supabase CLI local state
+supabase/.temp/
+supabase/.branches/
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/

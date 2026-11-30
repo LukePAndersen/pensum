@@ -1,144 +1,174 @@
 #!/usr/bin/env node
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import express, { type Request, type Response, type NextFunction } from "express";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import { timingSafeEqual } from "node:crypto";
-import { CanvasClient } from "./canvas.js";
-import { registerTools } from "./tools.js";
-import { registerExtraTools } from "./tools-extra.js";
-import { SupabaseClient } from "./supabase.js";
-import { registerTextbookTools } from "./textbook.js";
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { type Config, ConfigError, loadConfig } from "./config.js";
+import { AuthLimiter } from "./ratelimit.js";
+import { addLogSecret, log } from "./redact.js";
+import { type Deps, SERVER_NAME, SERVER_VERSION, buildServer, createDeps } from "./server.js";
 
-const SERVER_NAME = "canvas-mcp";
-const SERVER_VERSION = "2.1.0";
-
-/**
- * Textbook tools are optional: they need SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY.
- * Without them the server still serves the 13 Canvas tools and logs once at start.
- */
-function buildTextbookClient(): SupabaseClient | null {
-  const url = process.env.SUPABASE_URL?.trim();
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !key) return null;
-  return new SupabaseClient({ url, serviceKey: key, bucket: process.env.TEXTBOOK_BUCKET?.trim() || "textbooks" });
-}
-
-function buildServer(client: CanvasClient, textbooks: SupabaseClient | null): McpServer {
-  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
-  registerTools(server, client);
-  registerExtraTools(server, client);
-  if (textbooks) registerTextbookTools(server, textbooks);
-  return server;
-}
-
-function requireEnv(name: string): string {
-  const v = process.env[name];
-  if (!v || !v.trim()) {
-    console.error(
-      `[${SERVER_NAME}] Missing required environment variable ${name}. ` +
-        `Set it in Railway > Variables (or your local .env) and redeploy.`,
-    );
-    process.exit(1);
-  }
-  return v.trim();
-}
+export { loadConfig, ConfigError } from "./config.js";
+export { buildServer, createDeps, SERVER_NAME, SERVER_VERSION } from "./server.js";
 
 /** Constant-time compare that never throws on length mismatch. */
-function safeEqual(a: string, b: string): boolean {
+export function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
   const bb = Buffer.from(b);
-  if (ab.length !== bb.length) return false;
+  if (ab.length !== bb.length) {
+    timingSafeEqual(ab, ab); // keep timing roughly constant
+    return false;
+  }
   return timingSafeEqual(ab, bb);
 }
 
-async function runHttp(client: CanvasClient, textbooks: SupabaseClient | null): Promise<void> {
-  const authToken = requireEnv("MCP_AUTH_TOKEN");
-  if (authToken.length < 24) {
-    console.error(
-      `[${SERVER_NAME}] MCP_AUTH_TOKEN is too short. Use at least 24 random characters ` +
-        `(e.g. output of: openssl rand -hex 32).`,
-    );
-    process.exit(1);
+/**
+ * Errors raised by middleware (e.g. a malformed JSON body) never reach Express's default
+ * HTML/stack-trace handler: they become a JSON-RPC error, logged with redaction.
+ */
+export function jsonRpcErrorHandler(err: unknown, _req: Request, res: Response, next: NextFunction): void {
+  if (res.headersSent) {
+    next(err);
+    return;
   }
+  const e = err as { type?: string } | null;
+  const parseError = e?.type === "entity.parse.failed" || err instanceof SyntaxError;
+  const tooLarge = e?.type === "entity.too.large";
+  log(`[${SERVER_NAME}] request error:`, err instanceof Error ? err : String(err));
+  if (parseError) {
+    res.status(400).json({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null });
+  } else if (tooLarge) {
+    res.status(413).json({ jsonrpc: "2.0", error: { code: -32600, message: "Request body too large" }, id: null });
+  } else {
+    res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null });
+  }
+}
+
+export interface CreateAppOptions {
+  deps?: Deps;
+  limiter?: AuthLimiter;
+}
+
+/**
+ * The HTTP app (not listening). Bearer auth on /mcp; with AUTH_IN_PATH also /mcp/<token>.
+ * Failed auth is rate limited per IP; a request with the correct token is never limited.
+ */
+export function createApp(config: Config, opts: CreateAppOptions = {}): Express {
+  const authToken = config.authToken;
+  if (!authToken) throw new ConfigError(["MCP_AUTH_TOKEN is required when TRANSPORT=http."]);
+  addLogSecret(authToken);
+  const deps = opts.deps ?? createDeps(config);
+  const limiter = opts.limiter ?? new AuthLimiter();
 
   const app = express();
-  app.use(express.json({ limit: "4mb" }));
+  app.disable("x-powered-by");
+  app.set("trust proxy", config.trustProxy);
 
-  // Health check — deliberately unauthenticated so Railway can probe it.
+  // Unauthenticated health probe: reveals nothing about the server.
   app.get("/health", (_req: Request, res: Response) => {
-    res.json({ ok: true, server: SERVER_NAME, version: SERVER_VERSION });
+    res.json({ ok: true });
   });
+
+  const unauthorized = (res: Response) =>
+    res.status(401).json({
+      jsonrpc: "2.0",
+      error: { code: -32001, message: "Unauthorized. Send 'Authorization: Bearer <MCP_AUTH_TOKEN>'." },
+      id: null,
+    });
 
   const auth = (req: Request, res: Response, next: NextFunction): void => {
     const header = req.headers.authorization ?? "";
-    const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-    if (!presented || !safeEqual(presented, authToken)) {
-      res.status(401).json({
-        jsonrpc: "2.0",
-        error: { code: -32001, message: "Unauthorized. Send 'Authorization: Bearer <MCP_AUTH_TOKEN>'." },
-        id: null,
-      });
+    const bearer = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+    const pathToken = typeof req.params.token === "string" ? req.params.token : "";
+    if ((pathToken && safeEqual(pathToken, authToken)) || (bearer && safeEqual(bearer, authToken))) {
+      next();
       return;
     }
-    next();
+    const ip = req.ip ?? req.socket.remoteAddress ?? "unknown";
+    const wait = limiter.blockedFor(ip);
+    if (wait > 0) {
+      res.setHeader("Retry-After", String(Math.ceil(wait / 1000)));
+      res.status(429).json({ jsonrpc: "2.0", error: { code: -32029, message: "Too many failed authentication attempts. Try again later." }, id: null });
+      return;
+    }
+    if (limiter.recordFailure(ip)) log(`[${SERVER_NAME}] blocking ${ip} for ${limiter.blockMs / 60_000} min after ${limiter.maxFailures} failed auth attempts`);
+    unauthorized(res);
   };
 
-  app.post("/mcp", auth, async (req: Request, res: Response) => {
+  const handleMcp = async (req: Request, res: Response) => {
     // Stateless: a fresh transport per request avoids request-id collisions
     // and lets the service scale horizontally without sticky sessions.
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => void transport.close());
     try {
-      const server = buildServer(client, textbooks);
+      const server = buildServer(deps);
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (err) {
-      console.error(`[${SERVER_NAME}] request failed:`, err);
+      log(`[${SERVER_NAME}] request failed:`, err);
       if (!res.headersSent) {
-        res.status(500).json({
-          jsonrpc: "2.0",
-          error: { code: -32603, message: "Internal server error" },
-          id: null,
-        });
+        res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null });
       }
     }
-  });
+  };
 
-  const port = Number.parseInt(process.env.PORT ?? "3000", 10);
-  app.listen(port, "0.0.0.0", () => {
-    console.error(`[${SERVER_NAME}] listening on :${port} — MCP endpoint POST /mcp`);
+  // Stateless server: no server-initiated SSE stream and no sessions to delete.
+  const methodNotAllowed = (_req: Request, res: Response) => {
+    res.status(405).setHeader("Allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed." }, id: null });
+  };
+
+  const json = express.json({ limit: "4mb" });
+  const paths = config.authInPath ? ["/mcp", "/mcp/:token"] : ["/mcp"];
+  for (const p of paths) {
+    app.post(p, auth, json, handleMcp);
+    app.get(p, auth, methodNotAllowed);
+    app.delete(p, auth, methodNotAllowed);
+  }
+
+  app.use(jsonRpcErrorHandler);
+
+  return app;
+}
+
+async function runHttp(config: Config): Promise<void> {
+  const app = createApp(config);
+  app.listen(config.port, "0.0.0.0", () => {
+    log(
+      `[${SERVER_NAME}] v${SERVER_VERSION} listening on :${config.port}. MCP endpoint POST /mcp` +
+        (config.authInPath ? " (and /mcp/<MCP_AUTH_TOKEN>)" : ""),
+    );
   });
 }
 
-async function runStdio(client: CanvasClient, textbooks: SupabaseClient | null): Promise<void> {
-  const server = buildServer(client, textbooks);
+async function runStdio(config: Config): Promise<void> {
+  const server = buildServer(createDeps(config));
   await server.connect(new StdioServerTransport());
-  console.error(`[${SERVER_NAME}] stdio transport ready`);
+  log(`[${SERVER_NAME}] v${SERVER_VERSION} stdio transport ready`);
 }
 
-async function main(): Promise<void> {
-  const client = new CanvasClient({
-    domain: process.env.CANVAS_DOMAIN ?? "your-school.instructure.com",
-    token: requireEnv("CANVAS_API_TOKEN"),
+export async function main(env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const config = loadConfig(env);
+  log(`[${SERVER_NAME}] profile storage: ${config.supabase ? "supabase" : config.profilePath ? "file" : "none"}`);
+  if (config.transport === "stdio") await runStdio(config);
+  else await runHttp(config);
+}
+
+function isDirectRun(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
+  main().catch((err: unknown) => {
+    if (err instanceof ConfigError) log(`[${SERVER_NAME}] ${err.message}\nSet these in your host's environment variables (or a local .env) and restart.`);
+    else log(`[${SERVER_NAME}] fatal:`, err);
+    process.exit(1);
   });
-
-  const textbooks = buildTextbookClient();
-  console.error(
-    textbooks
-      ? `[${SERVER_NAME}] textbook tools enabled (bucket "${textbooks.bucket}")`
-      : `[${SERVER_NAME}] textbook tools disabled: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to enable them`,
-  );
-
-  const mode = (process.env.TRANSPORT ?? "http").toLowerCase();
-  if (mode === "stdio") await runStdio(client, textbooks);
-  else await runHttp(client, textbooks);
 }
-
-main().catch((err: unknown) => {
-  console.error(`[${SERVER_NAME}] fatal:`, err);
-  process.exit(1);
-});
