@@ -11,7 +11,7 @@
 
 Also runs locally over stdio if that's all you need.
 
-**Companion project:** [Excerpta](https://github.com/LukePAndersen/excerpta), a page-accurate book indexer and MCP server for PDF books you own (textbooks included). Pensum works without it; when both connectors are present, `canvas-setup` links the textbooks named in your syllabi to Excerpta's book ids.
+**Companion project:** [Excerpta](https://github.com/LukePAndersen/excerpta), a page-accurate book indexer and MCP server for PDF books and McGraw-Hill e-textbooks you own. Pensum works without it; when both connectors are present, `canvas-setup` links the textbooks named in your syllabi to Excerpta's book ids.
 
 ## Contents
 
@@ -184,7 +184,7 @@ The `canvas-setup` skill learns rules a plain due-date list gets wrong (weekly r
 
 ## Textbooks: Excerpta
 
-Pensum has no textbook tools. Book lookup lives in a separate project, [Excerpta](https://github.com/LukePAndersen/excerpta): you index PDF books you have the right to use into your own Supabase project, and its MCP server returns exercises, pages and passages with printed page numbers.
+Pensum has no textbook tools. Book lookup lives in a separate project, [Excerpta](https://github.com/LukePAndersen/excerpta): you index PDF books and McGraw-Hill e-textbooks you have the right to use into your own Supabase project, and its MCP server returns exercises, pages and passages with printed page numbers.
 
 The two are independent. If Excerpta is also connected, `canvas-setup` matches textbooks named in a syllabus to Excerpta's book ids and records them in your profile (`courses[].textbooks`). If it isn't, the titles are still recorded and the skill mentions Excerpta once.
 
