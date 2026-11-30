@@ -1,5 +1,7 @@
 # Pensum — a Canvas MCP server
 
+*pensum* (Latin): the day's assigned work.
+
 **Pensum is a Canvas LMS MCP server: self-hosted, remote, and it works with any Canvas school.** Deploy it once and use it from Claude on the web, the desktop app and your phone as a custom connector. Most Canvas MCP servers run locally, on one computer, inside one desktop app. This one runs on a host you control and answers over HTTPS, so every Claude client you use can reach it.
 
 - **Single user.** One deployment serves one Canvas account: yours.
@@ -8,8 +10,6 @@
 - **Two skills** (`canvas-setup`, `canvas-due`) that turn the tools into a reliable "what's due today" check.
 
 Also runs locally over stdio if that's all you need.
-
-*pensum* (Latin): the day's assigned work.
 
 **Companion project:** [Excerpta](https://github.com/LukePAndersen/excerpta), a page-accurate book indexer and MCP server for PDF books you own (textbooks included). Pensum works without it; when both connectors are present, `canvas-setup` links the textbooks named in your syllabi to Excerpta's book ids.
 
