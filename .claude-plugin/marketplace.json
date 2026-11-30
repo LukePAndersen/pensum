@@ -1,0 +1,16 @@
+{
+  "name": "pensum",
+  "description": "Skills for Pensum, a self-hosted Canvas LMS MCP server.",
+  "owner": {
+    "name": "Andersen Labs LLC",
+    "url": "https://github.com/LukePAndersen"
+  },
+  "plugins": [
+    {
+      "name": "pensum",
+      "source": "./",
+      "description": "Course profile setup and daily due check skills for a self-hosted Canvas MCP connector.",
+      "category": "education"
+    }
+  ]
+}

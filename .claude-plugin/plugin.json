@@ -1,0 +1,13 @@
+{
+  "name": "pensum",
+  "displayName": "Pensum",
+  "version": "3.0.0",
+  "description": "Skills for Pensum, a self-hosted Canvas LMS MCP server: build a per-course profile (canvas-setup) and list everything due on a day (canvas-due). Requires your own deployed Pensum server added as a connector.",
+  "author": {
+    "name": "Andersen Labs LLC"
+  },
+  "homepage": "https://github.com/LukePAndersen/pensum",
+  "repository": "https://github.com/LukePAndersen/pensum",
+  "license": "MIT",
+  "keywords": ["canvas", "canvas-lms", "lms", "mcp", "students", "assignments", "planner"]
+}
